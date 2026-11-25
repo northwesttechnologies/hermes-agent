@@ -573,6 +573,25 @@ def _memory_parts(agent: Any) -> list[str]:
     return parts
 
 
+def _sectioned_personality_parts(agent: Any) -> list[str]:
+    """Sectioned personality prompt from config agent.sections.<name>.
+
+    Sections are named text blocks (character, relationship, mood, goals,
+    extras, or any custom name) that the agent can update via the
+    set_personality_section tool. Changes take effect on the next prompt
+    rebuild (after compression or session restart).
+    """
+    try:
+        from hermes_cli.config import load_config_readonly
+        from hermes_cli.personality_sections import build_sectioned_prompt
+        cfg = load_config_readonly()
+        prompt = build_sectioned_prompt(cfg)
+        return [prompt] if prompt else []
+    except Exception:
+        logger.debug("Sectioned personality prompt unavailable", exc_info=True)
+        return []
+
+
 def _identity_parts(agent: Any, ctx_len: Optional[int]) -> tuple[list[str], bool]:
     """SOUL.md (primary identity; cron keeps the persona while skipping cwd
     instructions, scoped to the agent's OWN home) or the default identity.
@@ -780,6 +799,8 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     _ctx_len = _cc_len if isinstance(_cc_len, int) and _cc_len > 0 else None
     # ── Stable tier ────────────────────────────────────────────────
     stable_parts, _soul_loaded = _identity_parts(agent, _ctx_len)
+    # Sectioned personality: Wren-editable sections after identity, before guidance.
+    stable_parts.extend(_sectioned_personality_parts(agent))
     # The skill_view() pointer dangles without skill tools OR without the
     # hermes-agent skill installed, so the variant is chosen after the skills
     # index is built; this slot holds its position.
