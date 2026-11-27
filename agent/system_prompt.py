@@ -573,6 +573,21 @@ def _memory_parts(agent: Any) -> list[str]:
     return parts
 
 
+def _wake_context_part(agent: Any) -> list[str]:
+    """Wake routine: session-start context from Loom, goals, and recent changes.
+
+    Built once per agent lifecycle and cached on the agent to keep the prompt
+    byte-stable. Gracefully degrades if Loom is down or components fail.
+    """
+    try:
+        from hermes_cli.wake_routine import get_wake_context
+        ctx = get_wake_context(agent)
+        return [ctx] if ctx else []
+    except Exception:
+        logger.debug("Wake context unavailable", exc_info=True)
+        return []
+
+
 def _sectioned_personality_parts(agent: Any) -> list[str]:
     """Sectioned personality prompt from config agent.sections.<name>.
 
@@ -838,6 +853,8 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     # Skills are runtime-mutable, so the index leads the volatile band: on a longest-prefix
     # backend an unchanged index stays inside the reused prefix; a changed one re-prefills from here.
     volatile_parts: list[str] = [skills_prompt, *_memory_parts(agent)]
+    # Wake routine: session-start context (recent memories, goals, changes).
+    volatile_parts.extend(_wake_context_part(agent))
     # Plugin sections are confined to one coarse anchor in the volatile tail so
     # a resumed process can reconstruct the stable prefix without re-running plugins.
     volatile_parts.extend(_plugin_section_blocks(_frozen_plugin_prompt_sections(agent), "after_memory"))
