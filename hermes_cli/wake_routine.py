@@ -93,13 +93,26 @@ def _recent_memories() -> List[Dict[str, Any]]:
 
 
 def _active_goals(cfg: Optional[dict]) -> str:
-    """Get active goals from personality sections."""
+    """Get active goals from personality sections and persistent goals."""
+    parts = []
+    # Personality section goals (free-text)
     try:
         from hermes_cli.personality_sections import get_sections
         sections = get_sections(cfg)
-        return sections.get("goals", "")
+        section_goals = sections.get("goals", "")
+        if section_goals:
+            parts.append(section_goals)
     except Exception:
-        return ""
+        pass
+    # Persistent goals (structured, with journal)
+    try:
+        from hermes_cli.persistent_goals import active_goals_summary
+        summary = active_goals_summary()
+        if summary:
+            parts.append(summary)
+    except Exception:
+        pass
+    return "\n\n".join(parts)
 
 
 def _format_memories(memories: List[Dict[str, Any]]) -> str:
