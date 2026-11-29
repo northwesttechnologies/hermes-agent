@@ -1477,17 +1477,42 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
             self._heartbeat_set(mgr, arg)
 
     def _heartbeat_set(self, mgr, arg: str) -> None:
-        """Set: ``/heartbeat every 10m <prompt>`` (also accepts ``10m <prompt>``)."""
+        """Set: ``/heartbeat every 10m <prompt>`` with optional flags: --chance N --hours H-H --max N --once."""
         from hermes_cli.heartbeat import parse_interval, format_interval
-        tokens = arg.split(None, 2)
+        # Parse optional flags out of the argument string
+        tokens = arg.split()
+        chance = 100
+        active_hours = None
+        max_runs = 0
+        one_shot = False
+        i = 0
+        while i < len(tokens):
+            if tokens[i].lower() == "--chance" and i + 1 < len(tokens):
+                chance = int(tokens[i + 1])
+                i += 2
+            elif tokens[i].lower() == "--hours" and i + 1 < len(tokens):
+                parts = tokens[i + 1].split("-")
+                active_hours = [(int(parts[0]), int(parts[1]))]
+                i += 2
+            elif tokens[i].lower() == "--max" and i + 1 < len(tokens):
+                max_runs = int(tokens[i + 1])
+                i += 2
+            elif tokens[i].lower() == "--once":
+                one_shot = True
+                i += 1
+            else:
+                break
+        # Remaining tokens form the interval + prompt
+        rest = " ".join(tokens[i:])
+        rest_tokens = rest.split(None, 2)
         interval = None
         prompt = ""
-        if tokens and tokens[0].lower() == "every" and len(tokens) >= 2:
-            interval = parse_interval(f"every {tokens[1]}")
-            prompt = tokens[2] if len(tokens) > 2 else ""
-        elif tokens:
-            interval = parse_interval(tokens[0])
-            prompt = arg[len(tokens[0]):].strip() if interval and interval > 0 else ""
+        if rest_tokens and rest_tokens[0].lower() == "every" and len(rest_tokens) >= 2:
+            interval = parse_interval(f"every {rest_tokens[1]}")
+            prompt = rest_tokens[2] if len(rest_tokens) > 2 else ""
+        elif rest_tokens:
+            interval = parse_interval(rest_tokens[0])
+            prompt = rest[len(rest_tokens[0]):].strip() if interval and interval > 0 else ""
         if interval is None:
             return _cp(f"  {_t('heartbeat.usage')}", _dim_line(_t("heartbeat.usage_also")))
         if interval < 0:
@@ -1495,9 +1520,11 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
             return _cp(f"  {_t('heartbeat.interval_too_small', min_seconds=MIN_INTERVAL_SECONDS)}")
         if not prompt.strip():
             return _cp(f"  {_t('heartbeat.prompt_required')}")
-        state = _attempt(_t("heartbeat.invalid_label"), ValueError, mgr.set, prompt, interval)
-        if state is _FAILED:
-            return
+        try:
+            state = mgr.set(prompt, interval, chance=chance, active_hours=active_hours,
+                            max_runs=max_runs, one_shot=one_shot)
+        except ValueError:
+            return _cp(f"  {_t('heartbeat.invalid_label')}")
         self._start_heartbeat_watchdog()
         _cp(f"  {_t('heartbeat.set', interval=format_interval(state.interval_seconds), prompt=state.prompt)}",
             _dim_line(_t("heartbeat.set_note")))

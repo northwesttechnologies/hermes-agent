@@ -223,3 +223,86 @@ def test_migrate_heartbeat_to_session():
 def test_migrate_noop_without_source():
     assert migrate_heartbeat_to_session("hb-none-a", "hb-none-b") is False
     assert migrate_heartbeat_to_session("same", "same") is False
+
+
+# ──────────────────────────────────────────────────────────────────────
+# heartbeat upgrades (Sapphire port #4)
+# ──────────────────────────────────────────────────────────────────────
+
+
+def test_heartbeat_state_roundtrip_with_upgrades():
+    s = HeartbeatState(
+        prompt="check in", interval_seconds=3600, created_at=time.time(),
+        chance=50, active_hours=[(9, 17)], max_runs=5, one_shot=False,
+    )
+    loaded = HeartbeatState.from_json(s.to_json())
+    assert loaded.chance == 50
+    assert loaded.active_hours == [(9, 17)]
+    assert loaded.max_runs == 5
+    assert loaded.one_shot is False
+
+
+def test_heartbeat_max_runs_stops_firing():
+    mgr = HeartbeatManager(session_id="hb-maxruns-sid")
+    mgr.set("tick", 600, max_runs=2)
+    # Fire 1
+    mgr.state.created_at = time.time() - 700
+    assert mgr.due_prompt() is not None
+    assert mgr.state.fire_count == 1
+    # Fire 2 (last): rewind the anchor and persist it so the CAS check passes
+    mgr.state.last_fired_at = time.time() - 700
+    assert mgr.state is not None
+    save_heartbeat("hb-maxruns-sid", mgr.state)
+    assert mgr.due_prompt() is not None
+    assert mgr.state.fire_count == 2
+    # Should be auto-cleared after max_runs
+    assert load_heartbeat("hb-maxruns-sid") is None
+
+
+def test_heartbeat_one_shot_auto_clears():
+    mgr = HeartbeatManager(session_id="hb-oneshot-sid")
+    mgr.set("one time", 600, one_shot=True)
+    mgr.state.created_at = time.time() - 700
+    prompt = mgr.due_prompt()
+    assert prompt is not None
+    assert "one time" in prompt
+    # Should be auto-cleared after one fire
+    assert load_heartbeat("hb-oneshot-sid") is None
+
+
+def test_heartbeat_chance_deterministic_at_100():
+    mgr = HeartbeatManager(session_id="hb-chance100-sid")
+    mgr.set("always", 600, chance=100)
+    mgr.state.created_at = time.time() - 700
+    # With 100% chance, should fire
+    assert mgr.due_prompt() is not None
+
+
+def test_heartbeat_chance_never_at_0():
+    mgr = HeartbeatManager(session_id="hb-chance0-sid")
+    mgr.set("never", 600, chance=0)
+    mgr.state.created_at = time.time() - 700
+    # With 0% chance, should never fire
+    assert mgr.due_prompt() is None
+
+
+def test_heartbeat_active_hours_in_window():
+    import datetime
+    mgr = HeartbeatManager(session_id="hb-hours-sid")
+    now = datetime.datetime.now()
+    current_hour = now.hour
+    # Set window that includes current hour
+    mgr.set("in window", 600, active_hours=[(current_hour, (current_hour + 1) % 24)])
+    mgr.state.created_at = time.time() - 700
+    # Should be due (in window)
+    assert mgr.due_prompt() is not None
+
+
+def test_heartbeat_set_validates_chance():
+    mgr = HeartbeatManager(session_id="hb-validate-sid")
+    with pytest.raises(ValueError):
+        mgr.set("bad", 600, chance=101)
+    with pytest.raises(ValueError):
+        mgr.set("bad", 600, chance=-1)
+    with pytest.raises(ValueError):
+        mgr.set("bad", 600, max_runs=-1)
