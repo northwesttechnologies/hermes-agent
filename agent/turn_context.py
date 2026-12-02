@@ -1556,6 +1556,15 @@ def build_api_messages(
     effective_system = active_system_prompt or ""
     if agent.ephemeral_system_prompt:
         effective_system = (effective_system + "\n\n" + agent.ephemeral_system_prompt).strip()
+    # Spice: per-turn random snippet to break repetitive patterns (Sapphire port #6).
+    # Injected at API time so it changes every turn without touching the cached prompt.
+    try:
+        from hermes_cli.spice import spice_for_prompt
+        _spice = spice_for_prompt()
+        if _spice:
+            effective_system = (effective_system + "\n\n" + _spice).strip()
+    except Exception:
+        pass  # Spice is optional; never break the turn on failure
     if effective_system:
         api_messages = [{"role": "system", "content": effective_system}] + api_messages
     return api_messages, effective_system
