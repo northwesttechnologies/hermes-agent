@@ -903,6 +903,16 @@ def finalize_turn(
         review_skills=_should_review_skills, vetoed=vetoed,
     )
 
+    # Deterministic write indicator: show the user when memories were stored this turn,
+    # even if the model didn't mention it. Mirrors the recall indicator pattern.
+    if agent._memory_manager and not interrupted:
+        try:
+            _write_indicator = agent._memory_manager.describe_writes()
+            if _write_indicator:
+                agent._emit_status(_write_indicator)
+        except Exception:
+            pass
+
     # Opt-in (compression.prepare_ahead): near the trigger, write the next compaction summary
     # between turns. No-op otherwise; never raises. Not after a vetoed turn (no model calls).
     from agent.prepared_compaction import maybe_prepare

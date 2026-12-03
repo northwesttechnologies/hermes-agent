@@ -154,6 +154,12 @@ class MemoryProvider(ABC):
         only the LAST prefetch, never a stale prior count."""
         return None
 
+    def write_status(self) -> Optional[RecallStatus]:
+        """What the most recent turn wrote (``None`` = no indicator). Mirrors :meth:`recall_status`
+        for the write path; the manager emits a deterministic "stored N memories" line so writes
+        are visible even when the model doesn't mention them."""
+        return None
+
     def sync_turn(
         self, user_content: str, assistant_content: str, *,
         session_id: str = "", messages: Optional[list[dict[str, Any]]] = None,

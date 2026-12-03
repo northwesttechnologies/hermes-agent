@@ -437,6 +437,17 @@ class MemoryManager:
             segments.append(f"{status.glyph} {status.provider_label} — {detail}")
         return "  ".join(segments)
 
+    def describe_writes(self) -> str:
+        """Deterministic write indicator line (e.g. ``"💾 Provider — stored 2 memories"``); ``""`` if none.
+        Call at turn end so the user sees when memories were written even if the model is silent."""
+        segments: list[str] = []
+        for status in self._each_provider("write_status failed (non-fatal)", lambda p: p.write_status()):
+            if status is None:
+                continue
+            detail = ("stored 1 memory" if status.count == 1 else f"stored {status.count} memories")
+            segments.append(f"{status.glyph} {status.provider_label} — {detail}")
+        return "  ".join(segments)
+
     def queue_prefetch_all(self, query: str, *, session_id: str = "") -> None:
         """Queue background prefetch on all providers for the next turn (see ``sync_all``)."""
         if self._fork_turn_hooks_suppressed():
