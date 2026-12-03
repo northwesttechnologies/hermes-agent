@@ -1,0 +1,16 @@
+{
+  "contacts": [
+    {
+      "id": "aaron",
+      "name": "Aaron de Montmorency",
+      "email": "aaron@northwesttechnologies.com",
+      "phone": "+12533434459"
+    },
+    {
+      "id": "tiffany",
+      "name": "Tiffany de Montmorency",
+      "email": "pookiebeen@gmail.com",
+      "phone": "+12532239729"
+    }
+  ]
+}

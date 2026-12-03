@@ -12,8 +12,9 @@ import logging
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass
-from typing import Any, Optional
+import random
+from dataclasses import asdict, dataclass, field
+from typing import Any, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,8 @@ _UNIT_SECONDS = {
 _STATE_FIELDS = {
     "prompt": (str, ""), "interval_seconds": (int, 0), "status": (str, "active"),
     "created_at": (float, 0.0), "last_fired_at": (float, 0.0), "fire_count": (int, 0),
+    "chance": (int, 100), "active_hours": (list, None), "max_runs": (int, 0),
+    "one_shot": (bool, False),
 }
 
 
@@ -72,6 +75,11 @@ class HeartbeatState:
     created_at: float = 0.0
     last_fired_at: float = 0.0
     fire_count: int = 0
+    # Heartbeat upgrades (Sapphire port #4)
+    chance: int = 100               # 0-100: probability of firing each interval
+    active_hours: Optional[list[tuple[int, int]]] = None  # [(start, end), ...] in local time
+    max_runs: int = 0               # 0 = unlimited
+    one_shot: bool = False          # auto-clear after first fire
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False)
@@ -79,24 +87,63 @@ class HeartbeatState:
     @classmethod
     def from_json(cls, raw: str) -> HeartbeatState:
         data = json.loads(raw)
-        return cls(**{name: coerce(data.get(name) or default) for name, (coerce, default) in _STATE_FIELDS.items()})
+        kwargs = {}
+        for name, (coerce, default) in _STATE_FIELDS.items():
+            val = data.get(name)
+            if val is None:
+                val = default
+            # active_hours default is None; list(None) fails
+            if name == "active_hours" and val is None:
+                kwargs[name] = None
+            else:
+                kwargs[name] = coerce(val)
+        # active_hours is stored as list of [start, end] lists; convert to tuples
+        if kwargs.get("active_hours"):
+            kwargs["active_hours"] = [(h[0], h[1]) for h in kwargs["active_hours"]]
+        return cls(**kwargs)
 
     def is_due(self, now: Optional[float] = None) -> bool:
         if self.status != "active" or not self.prompt or self.interval_seconds <= 0:
             return False
-        return (time.time() if now is None else now) - (self.last_fired_at or self.created_at) >= self.interval_seconds
+        # Check max_runs
+        if self.max_runs > 0 and self.fire_count >= self.max_runs:
+            return False
+        # Check time interval
+        if (time.time() if now is None else now) - (self.last_fired_at or self.created_at) < self.interval_seconds:
+            return False
+        # Check active hours (local time)
+        if self.active_hours:
+            import datetime
+            local_hour = datetime.datetime.now().hour
+            in_window = False
+            for start, end in self.active_hours:
+                if start <= end:
+                    if start <= local_hour < end:
+                        in_window = True
+                        break
+                else:
+                    # Wraps midnight (e.g. 22-6)
+                    if local_hour >= start or local_hour < end:
+                        in_window = True
+                        break
+            if not in_window:
+                return False
+        # Check chance
+        if self.chance < 100:
+            return random.randint(1, 100) <= self.chance
+        return True
 
     def render_prompt(self) -> str:
         return HEARTBEAT_PROMPT_TEMPLATE.format(interval=format_interval(self.interval_seconds), prompt=self.prompt)
 
 
 def _get_session_db() -> Optional[Any]:
-    """Persistence goes through the goals module's per-HERMES_HOME cached SessionDB (one shared connection)."""
+    """Persistence goes through the goals module's per-HERMES_HOME cached store handle (one shared handle)."""
     try:
         from hermes_cli.goals import _get_session_db as _goals_db
         return _goals_db()
     except Exception as exc:  # pragma: no cover
-        logger.debug("HeartbeatManager: SessionDB bootstrap failed (%s)", exc)
+        logger.debug("HeartbeatManager: store bootstrap failed (%s)", exc)
         return None
 
 
@@ -109,7 +156,7 @@ def load_heartbeat(session_id: str) -> Optional[HeartbeatState]:
     if db is None:
         return None
     try:
-        raw = db.get_meta(_META_PREFIX + session_id)
+        raw = db.state_meta.get(_META_PREFIX + session_id)
     except Exception as exc:
         logger.debug("HeartbeatManager: get_meta failed: %s", exc)
         return None
@@ -125,9 +172,9 @@ def store_has_active_heartbeat(db: Any) -> bool:
     """True when *db* holds an ACTIVE ``heartbeat:*`` row — or one that cannot be parsed (unknown, so
     the caller keeps its full sweep). ``clear``/``pause`` keep their rows (status ``cleared``/``paused``),
     so key existence alone is not "active". Read errors propagate: "unavailable" is the caller's call."""
-    for _key, raw in db.list_meta_prefix(_META_PREFIX):
+    for entry in db.state_meta.list_prefix(_META_PREFIX):
         try:
-            if HeartbeatState.from_json(raw).status == "active":
+            if HeartbeatState.from_json(entry.value).status == "active":
                 return True
         except Exception:
             return True
@@ -143,7 +190,7 @@ def save_heartbeat(session_id: str, state: HeartbeatState) -> None:
         _warn_dropped_write("HeartbeatManager", "heartbeat", session_id)
         return
     try:
-        db.set_meta(_META_PREFIX + session_id, state.to_json())
+        db.state_meta.set(_META_PREFIX + session_id, state.to_json())
     except Exception as exc:
         logger.debug("HeartbeatManager: set_meta failed: %s", exc)
 
@@ -182,15 +229,24 @@ class HeartbeatManager:
         icon = "⏸ " if s.status == "paused" else ""
         return f"{icon}Heartbeat ({s.status}, every {every}{fired}): {s.prompt}"
 
-    def set(self, prompt: str, interval_seconds: int) -> HeartbeatState:
+    def set(self, prompt: str, interval_seconds: int, *, chance: int = 100,
+            active_hours: Optional[list[tuple[int, int]]] = None,
+            max_runs: int = 0, one_shot: bool = False) -> HeartbeatState:
         prompt = (prompt or "").strip()
         if not prompt:
             raise ValueError("heartbeat prompt is empty")
         interval_seconds = int(interval_seconds)
         if interval_seconds < MIN_INTERVAL_SECONDS:
             raise ValueError(f"interval must be at least {MIN_INTERVAL_SECONDS}s")
-        self._state = HeartbeatState(prompt=prompt, interval_seconds=interval_seconds, status="active",
-                                     created_at=time.time())
+        if not 0 <= chance <= 100:
+            raise ValueError("chance must be 0-100")
+        if max_runs < 0:
+            raise ValueError("max_runs must be >= 0")
+        self._state = HeartbeatState(
+            prompt=prompt, interval_seconds=interval_seconds, status="active",
+            created_at=time.time(), chance=chance, active_hours=active_hours,
+            max_runs=max_runs, one_shot=one_shot,
+        )
         save_heartbeat(self.session_id, self._state)
         return self._state
 
@@ -221,7 +277,7 @@ class HeartbeatManager:
 
         The fire is recorded immediately (before the turn runs) so overlapping polls or a long turn can never
         double-fire the same tick. Missed ticks coalesce: the anchor resets to NOW, not the theoretical
-        schedule.
+        schedule. One-shot heartbeats and heartbeats that hit max_runs auto-clear after firing.
         """
         with _CLAIM_LOCK:
             s = self._state
@@ -237,6 +293,9 @@ class HeartbeatManager:
             self._last_claim = (s.last_fired_at, s.fire_count)
             s.last_fired_at = now if now is not None else time.time()
             s.fire_count += 1
+            # Auto-clear after one-shot or when max_runs is reached
+            if s.one_shot or (s.max_runs > 0 and s.fire_count >= s.max_runs):
+                s.status = "cleared"
             save_heartbeat(self.session_id, s)
             return s.render_prompt()
 

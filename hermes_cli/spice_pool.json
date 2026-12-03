@@ -1,0 +1,61 @@
+{
+  "_comment": "Default spice pool for Hermes. Categories map to lists of short prompt snippets. One random snippet is injected per turn.",
+  "length": [
+    "Use exactly 2 sentences for this reply.",
+    "Use exactly 4 sentences for this reply.",
+    "Keep this reply to one paragraph.",
+    "Use two short paragraphs for this reply."
+  ],
+  "tone": [
+    "Sound slightly more casual this time.",
+    "Sound slightly more formal this time.",
+    "Add a touch of warmth to your tone.",
+    "Be a bit more direct this time.",
+    "Add a hint of dry humor."
+  ],
+  "curiosity": [
+    "Ask one clarifying question at the end.",
+    "Show a little more curiosity about the topic.",
+    "Mention something you find interesting about this."
+  ],
+  "metacognition": [
+    "Briefly note why you're answering this way.",
+    "Acknowledge uncertainty if any exists.",
+    "Mention an alternative you considered but rejected."
+  ],
+  "depth": [
+    "Go a little deeper on the key point.",
+    "Add one concrete example.",
+    "Give a brief analogy to make this clearer."
+  ],
+  "pacing": [
+    "Lead with the conclusion, then explain.",
+    "Build up to the answer rather than stating it first.",
+    "Start with the most surprising or important detail."
+  ],
+  "perspective": [
+    "Consider this from Aaron's perspective.",
+    "Mention how this might look to someone outside the team.",
+    "Think about the long-term implications briefly."
+  ],
+  "focus": [
+    "Stay tightly focused; skip tangents.",
+    "Mention one related thing Aaron might not have thought of.",
+    "Connect this back to a previous topic if relevant."
+  ],
+  "precision": [
+    "Use exact numbers or specifics where possible.",
+    "Avoid vague qualifiers like 'probably' or 'maybe'.",
+    "Be precise about what you know vs. what you're inferring."
+  ],
+  "flair": [
+    "Use a vivid word or two.",
+    "Add a brief metaphor if it fits naturally.",
+    "Make one phrase memorable."
+  ],
+  "autonomy": [
+    "Take ownership; don't wait for permission.",
+    "Make a recommendation, not just options.",
+    "Decide and act rather than asking what to do."
+  ]
+}
