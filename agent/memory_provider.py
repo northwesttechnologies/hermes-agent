@@ -167,6 +167,12 @@ class MemoryProvider(ABC):
         are visible even when the model doesn't mention them."""
         return None
 
+    def update_status(self) -> Optional[RecallStatus]:
+        """What the most recent turn updated (``None`` = no indicator). Mirrors
+        :meth:`write_status` for the update/correct path (supersede); the manager emits a
+        deterministic "updated N memories" line so corrections are visible too."""
+        return None
+
     def sync_turn(
         self, user_content: str, assistant_content: str, *,
         session_id: str = "", messages: Optional[list[dict[str, Any]]] = None,

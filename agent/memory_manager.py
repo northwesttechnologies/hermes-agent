@@ -475,6 +475,17 @@ class MemoryManager:
             segments.append(f"{status.glyph} {status.provider_label} — {detail}")
         return "  ".join(segments)
 
+    def describe_updates(self) -> str:
+        """Deterministic update indicator line (e.g. ``"✏️ Provider — updated 2 memories"``); ``""`` if none.
+        Call at turn end so the user sees when memories were corrected even if the model is silent."""
+        segments: list[str] = []
+        for status in self._each_provider("update_status failed (non-fatal)", lambda p: p.update_status()):
+            if status is None:
+                continue
+            detail = ("updated 1 memory" if status.count == 1 else f"updated {status.count} memories")
+            segments.append(f"{status.glyph} {status.provider_label} — {detail}")
+        return "  ".join(segments)
+
     def queue_prefetch_all(self, query: str, *, session_id: str = "") -> None:
         """Queue background prefetch on all providers for the next turn (see ``sync_all``)."""
         if self._fork_turn_hooks_suppressed() or not self._cron_retention.admits_followups():
