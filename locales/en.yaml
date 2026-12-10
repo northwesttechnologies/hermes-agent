@@ -999,6 +999,19 @@ gateway:
     none_to_clear: "No subgoals to clear."
     added: "✓ Added subgoal {index}: {text}"
 
+  heartbeat:
+    unavailable: "Heartbeats unavailable on this session."
+    none_set: "No heartbeat set."
+    paused: "⏸ Heartbeat paused: {prompt}"
+    no_resume: "No heartbeat to resume."
+    resumed: "♥ Heartbeat resumed (every {interval}): {prompt}"
+    cleared: "♥ Heartbeat cleared."
+    usage: "Usage: /heartbeat every <interval> <prompt>  |  status | pause | resume | clear"
+    interval_too_small: "Interval must be at least {min_seconds} seconds."
+    prompt_required: "Heartbeat needs a prompt: /heartbeat every <interval> <prompt>."
+    invalid_prefix: "Heartbeat could not be set"
+    set: "♥ Heartbeat set (every {interval}): {prompt}"
+
   loop:
     unavailable: "Loops unavailable."
     no_session: "Loops unavailable (no active session)."
@@ -3175,6 +3188,20 @@ cli:
       remote_gateway: "/browser connect and /browser disconnect manage a Chromium-family browser on the gateway host — only available when connected to a local gateway."
       checking: "Checking Chromium-family browser remote debugging at {url}..."
       status_gateway_default: "🌐 Browser: the gateway's default browser backend (no live CDP connection)"
+    heartbeat:
+      label: "Heartbeat"
+      none_set: "No heartbeat set."
+      none_to_resume: "No heartbeat to resume."
+      paused: "⏸ Heartbeat paused: {prompt}"
+      resumed: "♥ Heartbeat resumed (every {interval}): {prompt}"
+      cleared: "♥ Heartbeat cleared."
+      invalid_label: "Heartbeat could not be set — check the interval and prompt."
+      set: "♥ Heartbeat set (every {interval}): {prompt}"
+      set_note: "Injected as an ordinary user turn when due. Session-scoped and in-process — use `hermes cron` for durable schedules."
+      usage: "Usage: /heartbeat [every] <interval> <prompt> [--chance N] [--hours H-H] [--max N] [--once]  |  status | pause | resume | clear"
+      usage_also: "'every' is optional — /heartbeat 10m <prompt> works too."
+      interval_too_small: "Interval must be at least {min_seconds} seconds."
+      prompt_required: "Heartbeat needs a prompt."
     refine:
       nothing_yet: "Nothing to refine yet — send a message first."
       empty: "Nothing to refine yet — the conversation is empty."
