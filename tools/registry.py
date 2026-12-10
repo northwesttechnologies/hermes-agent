@@ -104,6 +104,8 @@ _TOOL_MODULES: tuple[str, ...] = (
     "tools.image_generation_tool",
     "tools.kanban_tools",
     "tools.memory_tool",
+    "tools.persistent_goals_tool",
+    "tools.personality_section_tool",
     "tools.preview_tool",
     "tools.process_manage_tool",
     "tools.project_tools",
