@@ -913,6 +913,16 @@ def finalize_turn(
         except Exception:
             pass
 
+    # Deterministic update indicator: show the user when memories were corrected this turn,
+    # even if the model didn't mention it. Mirrors the write indicator pattern.
+    if agent._memory_manager and not interrupted:
+        try:
+            _update_indicator = agent._memory_manager.describe_updates()
+            if _update_indicator:
+                agent._emit_status(_update_indicator)
+        except Exception:
+            pass
+
     # Opt-in (compression.prepare_ahead): near the trigger, write the next compaction summary
     # between turns. No-op otherwise; never raises. Not after a vetoed turn (no model calls).
     from agent.prepared_compaction import maybe_prepare
