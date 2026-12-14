@@ -14,6 +14,8 @@ from typing import Dict, Any, List, Optional, Tuple
 
 from utils import is_truthy_value
 from tools.registry import no_cache_check_fn
+from tools.skill_provenance import is_unattended_review
+from tools.review_sink import review_sink_enabled, route_background_memory_write
 
 # fcntl is Unix-only; Windows uses msvcrt. MemoryStore reads both lazily from
 # this module (tests patch ``memory_tool.fcntl``).
@@ -96,8 +98,20 @@ def _gate_or_stage(store: MemoryStore, summary: str, detail: str, payload: dict[
         return tool_error(decision.message, success=False)
     if (unmatched := _pin_matched_entries(store, payload)) is not None:
         return unmatched
+    gate_summary = f"{summary}: {detail[:120]}"
+    # review_sink (memory.review_sink == "loom"): UNATTENDED background-review writes
+    # go to Loom instead of the pending-approval queue. Inert unless the config key is
+    # set; any sink failure returns None and falls through to the old staging path.
+    try:
+        if is_unattended_review() and review_sink_enabled():
+            routed = route_background_memory_write(payload, gate_summary, wa.current_origin())
+            if routed is not None:
+                return json.dumps(routed, ensure_ascii=False)
+    except Exception:
+        logger.warning("review_sink: routing failed; falling back to pending-approval "
+                       "staging", exc_info=True)
     FAILURE_CLASS.set("staged")
-    record = wa.stage_write(wa.MEMORY, payload, summary=f"{summary}: {detail[:120]}", origin=wa.current_origin())
+    record = wa.stage_write(wa.MEMORY, payload, summary=gate_summary, origin=wa.current_origin())
     return json.dumps({"success": True, "staged": True, "pending_id": record["id"], "message": decision.message},
                       ensure_ascii=False)
 
@@ -184,8 +198,6 @@ def _background_delete_gate(store, action, operations, target="memory", content=
     store instead of merely denied: the fork's own review summary is never published back, so
     a plain denial would drop the consolidation request with no surfacing path at all. A
     staging failure fails closed to a plain denial."""
-    from tools.skill_provenance import is_unattended_review
-
     if not is_unattended_review():
         return None
     payload = ({"action": "batch", "target": target, "operations": operations}
@@ -199,12 +211,22 @@ def _background_delete_gate(store, action, operations, target="memory", content=
         if (unmatched := _pin_matched_entries(store, payload)) is not None:
             return unmatched
         from approval import write_approval as wa
+        gate_summary = (f"background review consolidation ({'batch' if operations is not None else action} "
+                        f"on {target}): {detail}")[:200]
+        # review_sink (memory.review_sink == "loom"): this IS the unattended
+        # background-review gate, so route the proposal to Loom instead of the
+        # pending-approval queue. Inert unless the config key is set; any sink
+        # failure falls through to the old staging path below (never the deny).
+        try:
+            if is_unattended_review() and review_sink_enabled():
+                routed = route_background_memory_write(payload, gate_summary, wa.current_origin())
+                if routed is not None:
+                    return json.dumps(routed, ensure_ascii=False)
+        except Exception:
+            logger.warning("review_sink: routing failed; falling back to pending-approval "
+                           "staging", exc_info=True)
         FAILURE_CLASS.set("staged")
-        record = wa.stage_write(
-            wa.MEMORY, payload,
-            summary=(f"background review consolidation ({'batch' if operations is not None else action} "
-                     f"on {target}): {detail}")[:200],
-            origin=wa.current_origin())
+        record = wa.stage_write(wa.MEMORY, payload, summary=gate_summary, origin=wa.current_origin())
         return json.dumps({
             "success": True, "staged": True, "proposal_staged": True, "pending_id": record["id"],
             "message": ("Background review may not delete memory entries unattended. The proposed "
