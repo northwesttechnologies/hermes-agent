@@ -106,7 +106,7 @@ def review_sink_enabled() -> bool:
     except Exception:
         logger.debug("review_sink: config unreadable; sink stays disabled", exc_info=True)
         return False
-    return isinstance(value, str) and value.strip().lower() == "loom"
+    return isinstance(value, str) and value.strip().lower() in ("stamnos", "loom")
 
 
 def _hermes_home() -> Path:
@@ -118,7 +118,11 @@ def _hermes_home() -> Path:
 def _loom_url() -> str:
     """Loom base URL: ``LOOM_URL``, else the old ``WREN_LOOM_URL`` name, else the
     loopback default — the plugin's ``_env`` resolution. Loopback only; never rebind."""
-    val = os.environ.get("LOOM_URL")
+    val = os.environ.get("STAMNOS_URL")
+    if val is None:
+        val = os.environ.get("LOOM_URL")
+    if val is None:
+        val = os.environ.get("WREN_STAMNOS_URL")
     if val is None:
         val = os.environ.get("WREN_LOOM_URL")
     if val is None:
@@ -131,15 +135,22 @@ def _token_path() -> str:
     (``$HERMES_HOME/loom/api_token``), else Loom's default
     (``$XDG_DATA_HOME|~/.local/share /loom/api_token``) — the plugin's
     ``_default_token_path`` order, re-evaluated at call time."""
-    for env in ("LOOM_TOKEN_FILE", "LOOM_API_TOKEN_FILE"):
+    for env in ("STAMNOS_TOKEN_FILE", "STAMNOS_API_TOKEN_FILE",
+                "LOOM_TOKEN_FILE", "LOOM_API_TOKEN_FILE"):
         v = os.environ.get(env, "").strip()
         if v:
             return os.path.expanduser(v)
-    prof = os.path.join(str(_hermes_home()), "loom", "api_token")
-    if os.path.isfile(prof):
-        return prof
+    home = str(_hermes_home())
+    for sub in ("stamnos", "loom"):  # stamnos is the current name; loom the pre-rename one
+        prof = os.path.join(home, sub, "api_token")
+        if os.path.isfile(prof):
+            return prof
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    return os.path.join(base, "loom", "api_token")
+    for sub in ("stamnos", "loom"):
+        cand = os.path.join(base, sub, "api_token")
+        if os.path.isfile(cand):
+            return cand
+    return os.path.join(base, "stamnos", "api_token")
 
 
 def _read_token() -> str:
@@ -364,12 +375,12 @@ def route_background_memory_write(payload: dict, summary: str, origin: str) -> O
             logger.warning("review_sink: Loom store failed (%s); spooling for replay", err)
             if _spool_add(body, str(err), origin):
                 return {"success": True, "routed_to_loom": False, "spooled": True,
-                        "message": ("Loom is unreachable; the background-review memory "
-                                    "write was spooled and will be replayed to Loom "
+                        "message": ("Stamnos is unreachable; the background-review memory "
+                                    "write was spooled and will be replayed to Stamnos "
                                     "automatically.")}
             return None  # spool failed too -> caller stages (old path); write preserved
         return {"success": True, "routed_to_loom": True,
-                "message": ("Background-review memory write routed to Loom "
+                "message": ("Background-review memory write routed to Stamnos "
                             "(memory.review_sink is on).")}
     except Exception:
         logger.warning("review_sink: unexpected error; falling back to the old "
