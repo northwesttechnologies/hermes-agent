@@ -1625,6 +1625,24 @@ def build_api_messages(
     effective_system = active_system_prompt or ""
     if agent.ephemeral_system_prompt:
         effective_system = (effective_system + "\n\n" + agent.ephemeral_system_prompt).strip()
+    # Humanizer: condensed style rules, injected at API time so they apply to
+    # every turn without touching the cached prompt (Sapphire port, humanizer
+    # always-on). Ordered BEFORE the spice snippet on purpose: the block is
+    # constant, so system+humanizer stays a stable cache prefix and only the
+    # trailing spice varies per turn.
+    #
+    # Only appended to an existing prompt: the block modifies the session's
+    # system prompt, it does not author one. Fabricating a system message for a
+    # session that has none would change the wire shape (message indices shift)
+    # as a side effect of a style feature.
+    try:
+        if effective_system:
+            from hermes_cli.humanizer import humanizer_rules_for_prompt
+            _humanizer = humanizer_rules_for_prompt()
+            if _humanizer:
+                effective_system = (effective_system + "\n\n" + _humanizer).strip()
+    except Exception:
+        pass  # Style rules are optional; never break the turn on failure
     # Spice: per-turn random snippet to break repetitive patterns (Sapphire port #6).
     # Injected at API time so it changes every turn without touching the cached prompt.
     try:
