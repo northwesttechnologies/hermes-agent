@@ -1645,11 +1645,17 @@ def build_api_messages(
         pass  # Style rules are optional; never break the turn on failure
     # Spice: per-turn random snippet to break repetitive patterns (Sapphire port #6).
     # Injected at API time so it changes every turn without touching the cached prompt.
+    #
+    # Same wire-shape rule as the humanizer block above: spice modifies the
+    # session's system prompt, it does not author one. Appending unconditionally
+    # gave a prompt-less session a system message it never asked for, shifting
+    # every message index for callers downstream.
     try:
-        from hermes_cli.spice import spice_for_prompt
-        _spice = spice_for_prompt()
-        if _spice:
-            effective_system = (effective_system + "\n\n" + _spice).strip()
+        if effective_system:
+            from hermes_cli.spice import spice_for_prompt
+            _spice = spice_for_prompt()
+            if _spice:
+                effective_system = (effective_system + "\n\n" + _spice).strip()
     except Exception:
         pass  # Spice is optional; never break the turn on failure
     if effective_system:
