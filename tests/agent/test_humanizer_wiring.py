@@ -2,14 +2,32 @@
 
 tests/agent/test_humanizer.py covers the module in isolation. This covers the
 part that actually matters — that ``build_api_messages`` injects it, in the
-right position, and that opting out removes it. Spice has no equivalent test;
-this is the pattern it should have had.
+right position, and that opting out removes it. Spice's equivalent
+(test_spice_wiring.py) follows this pattern.
 """
 
 import pytest
 
 from agent.turn_context import build_api_messages
 from hermes_cli.humanizer import _BLOCK, ENV_VAR
+
+
+@pytest.fixture(autouse=True)
+def hermetic_gates(monkeypatch):
+    """Control the gate inputs from the test, not from host or conftest state.
+
+    conftest sandboxes HERMES_HOME per test, but these tests assert gate
+    behavior, so the inputs belong on the record: an empty config means
+    "undecided" and the humanizer gate defaults on — the state asserted
+    below — without depending on the sandbox's shape. Spice is switched off
+    by env var so the exact-string assertions stay about the humanizer
+    block alone, and ``build_api_messages`` never loads a spice pool into
+    ``effective`` (or caches one in a module global) during these tests.
+    """
+    monkeypatch.setenv("HERMES_SPICE", "0")
+    monkeypatch.setattr(
+        "hermes_cli.config.load_config_readonly", lambda: {},
+    )
 
 
 class _Agent:

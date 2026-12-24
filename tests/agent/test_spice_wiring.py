@@ -38,6 +38,20 @@ class _Agent:
         return False
 
 
+@pytest.fixture(autouse=True)
+def hermetic_config(monkeypatch):
+    """Control the gate inputs from the test, not from host or conftest state.
+
+    conftest sandboxes HERMES_HOME per test, but these tests assert gate
+    behavior, so the inputs belong on the record: an empty config means
+    "undecided" and both gates default on — the state asserted below —
+    without depending on the sandbox's shape.
+    """
+    monkeypatch.setattr(
+        "hermes_cli.config.load_config_readonly", lambda: {},
+    )
+
+
 @pytest.fixture
 def fixed_spice(monkeypatch):
     """Deterministic single-snippet pool, restored after the test.
